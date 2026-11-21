@@ -58,6 +58,13 @@ Playwright MCP ships a built-in `browser_annotate` tool. It is a **different pro
 
 ## Operational Workflow for Agents
 
+### Step 0: Request User Permission Before Connecting (No Waiting or Polling)
+Whenever you want to connect or attach to Playwright (before the first `playwright` MCP call in a session, or after any timeout/disconnection), **do NOT connect blindly, wait, or poll the connection**.
+
+1. **Pend for user confirmation first** using `ask_question` (for example, asking `"Ready for me to connect to the Playwright browser?"` with options like `"(Recommended) Yes, Playwright is ready — connect now"`, `"Hold on, let me start/attach it first"`, and `"Skip browser verification"`).
+2. **Proceed only after the user permits**: Only once the user confirms may you call `browser_tabs`, `browser_navigate`, or other `playwright` MCP tools.
+3. **Never poll on failure**: If a Playwright tool call fails or times out, stop immediately — do not retry or poll in a loop; ask the user again before re-attempting.
+
 ### Step 1: Ensure Browser Tab is Active
 ```json
 {
