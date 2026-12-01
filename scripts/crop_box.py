@@ -61,9 +61,19 @@ def main():
             else:
                 data = json.loads(args.json_data)
             
-            # Handle array of annotations or single annotation object
+            # Handle array of annotations (order-independent: pick highest seq, then createdAt, then last item)
             if isinstance(data, list) and len(data) > 0:
-                data = data[-1]  # Use latest annotation
+                if any(isinstance(item, dict) and ("seq" in item or "createdAt" in item) for item in data):
+                    data = max(
+                        enumerate(data),
+                        key=lambda pair: (
+                            int(pair[1].get("seq", -1)) if isinstance(pair[1], dict) and pair[1].get("seq") is not None else -1,
+                            float(pair[1].get("createdAt", -1)) if isinstance(pair[1], dict) and pair[1].get("createdAt") is not None else -1,
+                            pair[0],
+                        ),
+                    )[1]
+                else:
+                    data = data[-1]  # Legacy fallback
             
             box = data.get("box", {})
             box_x = float(box.get("x", 0))

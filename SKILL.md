@@ -1,58 +1,60 @@
 ---
 name: playwright-companion
-description: Operational companion for Playwright browser automation and testing. Curates general Playwright runtime experience (remote containers, extension relay, CDP, init-script impression protocol), and a suite of browser helper tools including the in-page overlay annotator (interactive multi-box visual annotation, element anchoring, live layout tracking, DOM selector extraction) and viewport screenshot cropping. Use instead of Playwright's built-in browser_annotate for in-page annotation, and whenever browser_annotate fails or hangs in extension, remote, container, or headless setups.
+description: "Operational companion for Playwright browser automation and testing. Curates Playwright runtime experience (remote containers, extension relay, CDP, init-script impression protocol) and provides an ephemeral Real-Time in-page overlay annotator (v3.0.0) with stealth expanded-toolbar Alt-peek, orthogonal lifecycle x presence state tracking across dynamic SPA tab switches, three-tier Recycle Bin, latest-first Agent Mailbox API, and DPR-aware viewport cropping. Use instead of Playwright's built-in browser_annotate for in-page annotation, and whenever browser_annotate fails or hangs in extension, remote, container, or headless setups."
 ---
 
-# Playwright Companion Skill
+# Playwright Companion Skill (`v3.0.0`)
 
-A dedicated operational companion for Playwright browser automation, testing, and human-in-the-loop debugging. Curates operational runtime knowledge for Playwright MCP (remote container / extension relay / CDP environments) and provides a suite of browser-side helper utilities.
+A dedicated operational companion for Playwright browser automation, testing, and live human-in-the-loop debugging. Follows the **Injected × Real-Time / Live** co-working surface pattern: ephemeral in-session triage without heavyweight offline database or synthesis baggage.
 
 ---
 
 ## Why This Skill Exists
 
 Under standard `@playwright/mcp --extension` and containerized developer setups:
-1. **The Native Tool Limitation**: Playwright's built-in `browser_annotate` tool attempts to spawn an external desktop GUI app window (`playwright-core/lib/entry/dashboardApp.js`) on the backend host machine.
-2. **Failure in Remote/Container Environments**: On remote servers, containers, or WSL without a local Chromium GUI installed or without an X11/Wayland display server, `browser_annotate` crashes immediately (`No chromium-based browser found on the system`) or hangs indefinitely until canceled.
-3. **The Solution**: Rather than relying on host desktop windows or burning thousands of prompt tokens repeatedly injecting bulky JavaScript functions, this skill introduces:
-   - **The Init-Script Impression Protocol**: Allows Playwright MCP servers to preload companion tools via `--init-script`. The agent detects active tools with **zero prompt token overhead**.
-   - **Interactive Multi-Box Overlay Annotator**: In-page visual selection overlay with live element anchoring, pause/resume interaction, and DOM metadata extraction.
-   - **Local Viewport Cropping**: Deterministic Pillow-based screenshot cropper for bounded visual reasoning.
+1. **The Native Tool Limitation**: Playwright's built-in `browser_annotate` attempts to spawn an external desktop GUI app window (`playwright-core/lib/entry/dashboardApp.js`) on the backend host machine.
+2. **Failure in Remote/Container Environments**: On remote servers, containers, or WSL without a local Chromium GUI or display server, `browser_annotate` crashes (`No chromium-based browser found`) or hangs indefinitely.
+3. **The Solution**:
+   - **Zero-Token Impression Protocol (`window.__playwright_companion__`)**: Preload via `--init-script` and detect active tools with zero prompt-token injection overhead.
+   - **Stealth Real-Time Overlay Annotator (`v3.0.0`)**: Live element-anchored boxes that survive dynamic SPA tab switches (`lifecycle × presence`), stay invisible unless peeking with `Alt` while the toolbar is expanded, and expose a latest-first Agent Mailbox + Recycle Bin.
+   - **Deterministic Viewport Cropping**: `scripts/crop_box.py` crops annotated regions cleanly with DPR scaling when visual inspection is needed.
 
 ---
 
 ## Tool Routing: `overlay_annotator` vs native `browser_annotate`
 
-Playwright MCP ships a built-in `browser_annotate` tool. It is a **different product**: it spawns a separate desktop Dashboard window on the MCP host and lets the user draw rectangles on a **static screenshot** there. It injects nothing into the target page. This skill's **overlay annotator** draws **live, element-anchored boxes in the actual page**, with DOM metadata, layout tracking, and pause/resume.
-
-| | Native `browser_annotate` | Companion `overlay_annotator` |
+| | Native `browser_annotate` | Companion `overlay_annotator` (`v3.0.0`) |
 |---|---|---|
-| Where the user draws | Separate desktop Dashboard window | In the actual page |
-| Target | Static screenshot | Live DOM (element-anchored, re-fits on layout change) |
-| Output | Annotated image + ARIA snapshot + rects | DOM selectors, metadata, page/viewport coordinates |
-| Works in `--extension` / remote / container / headless | ❌ crashes or hangs (needs a host GUI) | ✅ |
+| Where the user draws | Separate desktop Dashboard window | Directly in the live web page |
+| Target | Static screenshot | Live DOM (3-tier Anchor Fingerprint + SPA lazy re-bind) |
+| Dynamic SPAs & Scroll | Static snapshot only | Auto-hides off-viewport; survives tab unmount/remount (`detached -> visible`) |
+| Output | Annotated image + ARIA snapshot + rects | Latest-first `seq` mailbox, DOM selectors, metadata, page/viewport coords |
+| Works in `--extension` / remote / container / headless | No (crashes or hangs) | Yes |
 
 **Routing rules:**
-1. In `--extension`, remote, container, WSL-without-display, or headless setups: **never call `browser_annotate`** — use the overlay annotator workflow below.
-2. Local headed desktop: either is acceptable. Prefer the overlay annotator when element identity (selectors, metadata) matters; native is fine for quick screenshot markup.
-3. **Coexistence**: the two share no globals and no DOM, so they can run side by side. But a native dashboard screenshot taken while the overlay is visible bakes the overlay's boxes/launcher into the image — call `hide()` before the native capture and `show()` afterwards.
+1. In `--extension`, remote, container, WSL-without-display, or headless setups: **never call `browser_annotate`** — use the workflow below.
+2. Local headed desktop: prefer `overlay_annotator` whenever element selectors, live SPA state, or incremental triage matter.
+3. **Coexistence**: call `hide()` before a native dashboard capture and `show()` afterwards so overlay UI is not baked into the screenshot.
 
 ---
 
-## Core Capabilities
+## Core Real-Time (`v3.0.0`) Architecture
 
-- **Detectable Impression Protocol (`window.__playwright_companion__`)**:
-  Agents query a standard global namespace to instantly acquire an impression of active companion tools. If loaded via `--init-script`, the agent operates with zero injection latency and zero prompt tokens.
-- **Always-Present Unified Morphing Launcher (Folded by Default)**: The overlay annotator mounts as a compact draggable ✎ circular launcher button (bottom-right corner) and stays folded so the page remains fully interactive. Clicking it expands the button directly into the full annotation toolbar right in place; the toolbar's left `▾` fold button collapses it back into the button with zero visual clutter. Agents can fold/unfold programmatically via `setFolded(state)` / `toggleFolded()`.
-- **`Alt+A` Summon Hotkey (Non-Destructive Close)**: `Alt+A` anywhere toggles between the folded launcher and the expanded toolbar, or re-summons the UI if dismissed. The rightmost `✕` button only **hides** the entire UI — all annotations are preserved — and a hint toast after closing points back at `Alt+A`. Only the agent API `cleanup()` performs a full teardown.
-- **Multi-Box Drag Selection**: Drag multiple persistent boxes across any page (numbered `#1`, `#2`, etc.).
-- **Pause / Resume (Page Interaction Mode)**: The toolbar's `⏸ Pause` button releases the drag overlay so the underlying page is fully clickable — open menus, dropdowns, expand accordions — then `▶ Resume` to keep annotating. Essential for annotating content that only exists after interaction.
-- **Element-Anchored Boxes (Online Layout Tracking)**: Each box anchors to the DOM elements captured at draw time. Its geometry is a normalized fit of the original box relative to the union bounding rect of the selected elements; a `ResizeObserver` + `MutationObserver` + scroll/resize listeners re-fit the box live when layout changes.
-- **Precision DOM Metadata**: Extracts clean CSS selectors (`#id`, `tag[name=...]`, `tag[role=...]`, `:nth-of-type`), tags, ARIA labels, values, text, and bounding rectangles.
-- **Dual Coordinate Systems**:
-  - **Document (Page) Coordinates**: Annotations remain attached to elements across page scrolling.
-  - **Viewport Coordinates**: `getViewportAnnotations()` converts coordinates live for viewport screenshot cropping.
-- **Area Image Cropping**: `scripts/crop_box.py` crops exact pixel bounding boxes with DPR scaling.
+- **Online Session Boundary (Ephemeral In-Memory)**: Annotations live for the current online debugging session in memory (surviving scrolls, resizes, modal toggles, and internal SPA tab switches/soft routes; clearing cleanly on hard reload or tab close).
+- **Orthogonal State Model (`lifecycle × presence`)**:
+  - `lifecycle`: `'active' | 'archived' | 'purged'` — controlled **only** by explicit human or agent actions (`archive`, `restore`, `purge`). DOM mutations never auto-archive live notes.
+  - `presence`: `'visible' | 'offscreen' | 'detached'` — maintained automatically by `IntersectionObserver`, `ResizeObserver`, `MutationObserver`, and SPA route hooks:
+    - Element scrolls out of viewport or parent becomes `display:none`/`0×0` → `offscreen` (box vanishes immediately; restores seamlessly).
+    - Element unmounts on internal tab switch or route change → `detached` (stays `active`, zero visual clutter; lazy re-bind via 3-tier Anchor Fingerprints restores `visible` when the user switches back).
+- **Stealth-by-Default & Expanded-Toolbar `Alt`-Peek**:
+  - Saved boxes are **hidden by default** so the underlying web app stays clean (only the box currently being drawn or edited renders immediately).
+  - **Hold `Alt` while the toolbar is expanded** (`!folded && !hidden`) to reveal all boxes matching `lifecycle === 'active' && !hidden && presence === 'visible'`.
+  - **Zero Host Shortcut Hijack**: When the launcher is **closed (`hidden`) or folded (`✎` pill)**, `overlay_annotator` **never intercepts bare `Alt`**, leaving all host web app `Alt` bindings untouched.
+  - `Alt+A` toggles folded ↔ expanded (or re-summons if closed via `✕`).
+- **Three-Tier Recycle Bin (`active -> archived -> purged`)**:
+  - Both humans (toolbar/box/drawer UI) and agents (`archiveAnnotation` / `archiveUpToSeq`) can archive completed items with `archivedBy` and `archiveReason`.
+  - **Default Retrieval Excludes Archived Items**: `getAnnotations()` and `getViewportAnnotations()` **never return `archived` items** unless callers explicitly pass `includeArchived: true` or `lifecycle: 'archived'`.
+  - Toolbar `📋` drawer exposes `Active (N)` (Hide/Unhide, Edit/scroll-into-view, Archive, Archive detached) and `Bin (M)` (Restore, two-step Purge, Empty Bin).
 
 ---
 
@@ -74,34 +76,22 @@ Whenever you want to connect or attach to Playwright (before the first `playwrig
 }
 ```
 
-### Step 2: Acquire Impression of Loaded Companion Tools (Zero-Token Detection)
-Before attempting any manual script injection, the agent **MUST** check whether the companion suite is already active (e.g. loaded via `--init-script`):
-
+### Step 2: Acquire Impression & Check Summary (Zero-Token Detection)
+Check whether the companion is already loaded via `--init-script`, and inspect cursor counts before fetching payloads:
 ```json
 {
   "ServerName": "playwright",
   "ToolName": "browser_evaluate",
   "Arguments": {
-    "function": "() => window.__playwright_companion__ || null"
+    "function": "() => window.__playwright_companion__?.modules?.overlay_annotator ? { ready: window.__playwright_companion__.modules.overlay_annotator.ready, version: window.__playwright_companion__.modules.overlay_annotator.version, summary: window.__playwright_companion__.modules.overlay_annotator.ready ? window.__playwright_companion__.modules.overlay_annotator.getSummary() : null } : null"
   }
 }
 ```
 
-#### Decision Logic:
-1. **If `window.__playwright_companion__?.modules?.overlay_annotator?.ready === true`**:
-   The tool is already active and listening on the page. **Proceed directly to Step 4.** Do not re-inject. (The bar may be folded — ask the user to click the floating ✎ button, or call `setFolded(false)` first.)
-2. **If null / undefined**:
-   Proceed to **Step 3** to load the utility.
+- If `modules.overlay_annotator.ready === true`: proceed directly to **Step 4** (or call `setFolded(false)` if the user is about to draw).
+- If `null`: run **Step 3**.
 
----
-
-### Step 3: Fallback Injection (Only If Not Already Loaded)
-
-If the impression check returns null, inject the script using the most efficient available method:
-
-> **Note**: The overlay annotator mounts **folded** by default (only the floating ✎ button appears). When injecting because the user is about to annotate, set `window.__playwright_companion_autostart__ = 'expanded'` first so the bar opens immediately (as shown below).
-
-#### Method A: CDN Bootstrap (Recommended — 1 Line of Code)
+### Step 3: Fallback Injection (Only If Not Loaded)
 ```json
 {
   "ServerName": "playwright",
@@ -112,34 +102,25 @@ If the impression check returns null, inject the script using the most efficient
 }
 ```
 
-#### Method B: Local File via `browser_run_code_unsafe`
-If working in a Windows-side MCP setup where files are locally accessible:
-```json
-{
-  "ServerName": "playwright",
-  "ToolName": "browser_run_code_unsafe",
-  "Arguments": {
-    "code": "async (page) => { await page.evaluate(() => { window.__playwright_companion_autostart__ = 'expanded'; }); await page.addScriptTag({ url: 'https://cdn.jsdelivr.net/gh/CodingManGit/playwright-companion@main/scripts/overlay_annotator.js' }); return 'loaded'; }"
-  }
-}
-```
-
----
-
-### Step 4: Read Back User Annotations
-When the user indicates they have drawn boxes or left notes:
-
-> If the user has not started yet, open the bar for them (or ask them to click the floating ✎ button): `() => window.__playwright_companion__?.modules?.overlay_annotator?.setFolded(false)`. While folded, the page stays fully interactive and existing boxes remain visible; `toggleFolded()` flips the state.
+### Step 4: Read Latest Active Annotations (Inbox Pattern)
+Always prefer `getAnnotations()` or incremental `sinceSeq` instead of reading raw globals unconditionally. Default call returns **active items only, newest `seq` first**, automatically excluding the Recycle Bin:
 
 ```json
 {
   "ServerName": "playwright",
   "ToolName": "browser_evaluate",
   "Arguments": {
-    "function": "() => window.__playwright_companion__?.modules?.overlay_annotator?.getViewportAnnotations() || window.__overlay_annotations__"
+    "function": "() => window.__playwright_companion__.modules.overlay_annotator.getAnnotations({ order: 'newest' })"
   }
 }
 ```
+
+Common Agent Mailbox queries:
+- **Latest single issue**: `oa.getLatestAnnotation()` (or `{ presence: 'visible' }`)
+- **Incremental since last handled `seq`**: `oa.getAnnotations({ sinceSeq: lastSeq })`
+- **Only what is on screen right now**: `oa.getAnnotations({ presence: 'visible' })`
+- **Inspect Recycle Bin explicitly**: `oa.getAnnotations({ lifecycle: 'archived' })` (or `{ includeArchived: true }`)
+- **Mark resolved after fixing**: `oa.archiveAnnotation(id, { by: 'agent', reason: 'fixed alignment' })` or `oa.archiveUpToSeq(lastSeq, { by: 'agent', reason: 'resolved batch' })`
 
 #### Returned Annotation Structure:
 ```json
@@ -147,19 +128,26 @@ When the user indicates they have drawn boxes or left notes:
   {
     "id": "ovl_1793409029419_1",
     "number": 1,
+    "seq": 1,
     "createdAt": 1793409029419,
+    "updatedAt": 1793409032100,
+    "lifecycle": "active",
+    "hidden": false,
+    "presence": "visible",
+    "inViewport": true,
+    "routeMatches": true,
+    "detachedAt": null,
+    "originRoute": "/dashboard?tab=a",
     "box": { "x": 834, "y": 233, "width": 263, "height": 112 },
+    "viewportBox": { "x": 834, "y": 233, "width": 263, "height": 112 },
     "viewport": { "width": 1280, "height": 648, "dpr": 2.0 },
     "comment": "Fix misalignment here",
     "elements": [
       {
         "tagName": "button",
-        "id": "submit-btn",
-        "name": null,
-        "className": "btn-primary",
-        "selector": "#submit-btn",
+        "selector": "[data-testid=\"submit-btn\"]",
+        "fingerprint": { "l1Selector": "[data-testid=\"submit-btn\"]", "tagName": "BUTTON", "textPrefix": "Submit" },
         "ariaLabel": "Submit Form",
-        "role": null,
         "text": "Submit",
         "rect": { "x": 832, "y": 258, "width": 272, "height": 40 }
       }
@@ -168,122 +156,42 @@ When the user indicates they have drawn boxes or left notes:
 ]
 ```
 
----
-
-### Step 5: Interact with Selected Elements
-Use the exact extracted `selector` with native Playwright MCP tools:
-```json
-{
-  "ServerName": "playwright",
-  "ToolName": "browser_click",
-  "Arguments": {
-    "target": "#submit-btn"
-  }
-}
-```
-
----
-
-### Step 6: Optional Area Image Cropping
-
-The agent should decide **dynamically** whether a cropped image is needed:
-- **Acquire Image**: Canvas games, charts, custom iconography, CSS rendering glitches, or when explicitly requested by user.
-- **Skip Image**: Standard DOM elements (buttons, inputs, links) where text and selector metadata are already clear.
-
-#### Cropping Workflow:
-1. Capture viewport screenshot (omitting `filename` so Playwright saves it as an artifact):
-   ```json
-   {
-     "ServerName": "playwright",
-     "ToolName": "browser_take_screenshot",
-     "Arguments": { "scale": "css" }
-   }
-   ```
-2. Crop the exact box using `crop_box.py`:
+### Step 5: Act Symbolically & Crop Only When Visuals Are Needed
+1. Use extracted `selector` directly in Playwright MCP (`browser_click`, code edit, etc.) whenever metadata is clear.
+2. For canvas/charts/visual CSS bugs (`presence === 'visible'`), capture `browser_take_screenshot` (`scale: "css"`) and pass `getViewportAnnotations()` JSON (order-independent — picks highest `seq`) to `crop_box.py`:
    ```bash
    uv run --with pillow python <path-to-skill>/scripts/crop_box.py \
      --image /path/to/screenshot.png \
      --json '<annotation_json>' \
      --output /tmp/cropped_box_1.png
    ```
+3. **Close the loop**: once the fix is verified, archive processed boxes (`archiveAnnotation(id, { by: 'agent', reason: '...' })`) so they leave the active queue without disappearing from the Bin. Use `hide()` to dismiss UI non-destructively, or `cleanup()` for full teardown.
 
 ---
 
-### Step 7: Clean Up Overlay
-To remove the UI overlay when finished:
-```json
-{
-  "ServerName": "playwright",
-  "ToolName": "browser_evaluate",
-  "Arguments": {
-    "function": "() => window.__playwright_companion__?.modules?.overlay_annotator?.cleanup()"
-  }
-}
-```
+## Server Setup & Troubleshooting
 
-> **Note**: `cleanup()` is a **full teardown** (agent-initiated). The in-page `✕` button only hides the UI and `Alt+A` toggles/re-summons it — neither ever destroys annotations. Use `hide()` instead of `cleanup()` if the user may still want to come back to their annotations.
-
----
-
-## Server Setup: One-Liner `--init-script` Preloading
-
-To operate with **100% zero-token injection overhead**, users can run Playwright MCP with `--init-script` preloading:
-
-### PowerShell (Windows):
-```powershell
-curl.exe -sSL https://raw.githubusercontent.com/CodingManGit/playwright-companion/main/scripts/overlay_annotator.js -o "$env:TEMP\overlay_annotator.js"; npx @playwright/mcp@latest --extension --port 8931 --host 127.0.0.1 --caps=devtools --allowed-hosts "localhost:8931,127.0.0.1:8931,host.docker.internal:8931" --init-script "$env:TEMP\overlay_annotator.js"
-```
-
-### Bash / Linux / macOS:
-```bash
-curl -sSL https://raw.githubusercontent.com/CodingManGit/playwright-companion/main/scripts/overlay_annotator.js -o /tmp/overlay_annotator.js && npx @playwright/mcp@latest --extension --port 8931 --host 127.0.0.1 --caps=devtools --allowed-hosts "localhost:8931,127.0.0.1:8931,host.docker.internal:8931" --init-script /tmp/overlay_annotator.js
-```
-
----
-
-## Troubleshooting & Diagnostics Playbook
-
-When `--init-script` is specified but the overlay annotator UI (`__overlay_fab__`) or `window.__playwright_companion__` does not appear, follow this checklist:
-
-### 1. The Navigation Invariant (Pre-Existing Tabs vs. New Document)
-* **Root Cause**: Playwright MCP's `--init-script` translates to `Page.addScriptToEvaluateOnNewDocument` under the hood. It executes **only upon a fresh navigation or page reload**.
-* **Symptom**: If the browser tab was already open before Playwright MCP connected via `--extension`, the init script was never evaluated on that document.
-* **Resolution**: Call `page.goto(url)` or reload the tab (`window.location.reload()`), or use the Step 3 fallback injection.
-
-### 2. Chromium CSP Trusted Types Restriction (`require-trusted-types-for 'script'`)
-* **Root Cause**: Modern web applications (e.g. Google Flow, Google Search, Angular enterprise apps) enforce strict CSP Trusted Types. Direct assignment to `.innerHTML = '...'` throws a fatal error and aborts script execution before `window.__playwright_companion__` is registered.
-* **Symptom in Console**:
-  ```text
-  TypeError: Failed to set the 'innerHTML' property on 'Element': This document requires 'TrustedHTML' assignment.
+### One-Liner `--init-script` Preloading
+- **PowerShell**:
+  ```powershell
+  curl.exe -sSL https://raw.githubusercontent.com/CodingManGit/playwright-companion/main/scripts/overlay_annotator.js -o "$env:TEMP\overlay_annotator.js"; npx @playwright/mcp@latest --extension --port 8931 --host 127.0.0.1 --caps=devtools --allowed-hosts "localhost:8931,127.0.0.1:8931,host.docker.internal:8931" --init-script "$env:TEMP\overlay_annotator.js"
   ```
-* **Resolution**:
-  - Always wrap HTML template strings with a Trusted Types policy:
-    ```javascript
-    let ttPolicy = null;
-    if (window.trustedTypes && typeof window.trustedTypes.createPolicy === 'function') {
-      try {
-        ttPolicy = window.trustedTypes.createPolicy('playwright_companion', { createHTML: s => s });
-      } catch (_) {
-        ttPolicy = window.trustedTypes.defaultPolicy || null;
-      }
-    }
-    const setHTML = (el, html) => { el.innerHTML = ttPolicy ? ttPolicy.createHTML(html) : html; };
-    ```
-  - For clearing containers (`el.innerHTML = ''`), use `el.textContent = ''` or `el.replaceChildren()`.
-  - For plain text or Unicode symbols (`×`, `✎`, `▶ Resume`), always use `.textContent` instead of `.innerHTML`.
+- **Bash**:
+  ```bash
+  curl -sSL https://raw.githubusercontent.com/CodingManGit/playwright-companion/main/scripts/overlay_annotator.js -o /tmp/overlay_annotator.js && npx @playwright/mcp@latest --extension --port 8931 --host 127.0.0.1 --caps=devtools --allowed-hosts "localhost:8931,127.0.0.1:8931,host.docker.internal:8931" --init-script /tmp/overlay_annotator.js
+  ```
 
-### 3. DOM Lifecycle Timing at `document-start`
-* **Root Cause**: `--init-script` fires at `document-start` before `<body>` has been parsed. Unconditional `document.body.appendChild(...)` calls will throw `TypeError: Cannot read properties of null (reading 'appendChild')`.
-* **Resolution**: Defer UI DOM mounting to `DOMContentLoaded` (or execute immediately if `document.readyState !== 'loading'`), and use `(document.body || document.documentElement)` as fallback container targets.
-
-### 4. Process-Level File Caching in Playwright MCP
-* **Root Cause**: `@playwright/mcp` reads `--init-script` files into memory **once at server startup**. Modifying `overlay_annotator.js` on disk while the MCP daemon is running has no effect until the server process is killed and restarted.
-* **Resolution**: Always syntax-check scripts via `node -c <script_path>` before launch, and restart the Playwright MCP daemon whenever modifying initialization scripts.
+### Runtime Invariants
+1. **Navigation Invariant**: `--init-script` runs on new navigation/reload; pre-existing extension tabs need a reload or Step 3 fallback injection.
+2. **Trusted Types CSP**: Never use raw `.innerHTML = '...'` — route HTML templates through `setHTML` (`trustedTypes.createPolicy`) and clear elements with `replaceChildren()` / `textContent`.
+3. **`document-start` Deferral**: Defer DOM mounting until `document.body` is available.
+4. **MCP Script Caching**: `@playwright/mcp` reads `--init-script` once at daemon startup; restart the MCP server after modifying `overlay_annotator.js` locally (`node --check` first).
 
 ---
 
 ## Bundled Resources
-
-- `scripts/overlay_annotator.js`: Core interactive visual multi-box overlay annotator with `__playwright_companion__` integration.
-- `scripts/loader.js`: Zero-config bootstrap loader for `--init-script`.
-- `scripts/crop_box.py`: High-performance Pillow cropping utility supporting DPR and document/viewport coordinate conversion.
+- `scripts/overlay_annotator.js`: Real-Time multi-box overlay annotator (`v3.0.0`).
+- `scripts/overlay.js`: Twin overlay & DOM inspector variant (`modules.overlay`).
+- `scripts/loader.js`: Zero-config CDN/eval bootstrap loader for `--init-script`.
+- `scripts/crop_box.py`: DPR-aware Pillow cropping utility (`seq`-order independent).
+- `scripts/__smoke_test__.html`: Interactive test page covering stealth `Alt`-peek, SPA tab unmount/remount, CSS hidden panels, and scroll offscreen.

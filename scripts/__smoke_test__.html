@@ -2,30 +2,53 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Overlay Annotator Smoke Test</title>
+<title>Overlay Annotator v3.0 Smoke Test</title>
 <style>
   body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: #f1f5f9; }
   h1 { margin-top: 0; }
   .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 16px; margin: 12px 0; }
   .swatch { display: inline-block; width: 120px; height: 80px; border-radius: 6px; margin-right: 12px; }
-  button { font-size: 15px; padding: 8px 16px; cursor: pointer; }
+  button { font-size: 14px; padding: 7px 14px; cursor: pointer; }
   #count { font-weight: 700; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+  .tab-btn.active { background: #2563eb; color: #fff; border: 1px solid #1d4ed8; border-radius: 6px; }
+  .panel { padding: 12px; background: #f8fafc; border: 1px dashed #94a3b8; border-radius: 6px; }
 </style>
 </head>
 <body>
-  <h1>Overlay Annotator Smoke Test Page</h1>
+  <h1>Overlay Annotator v3.0 Smoke Test Page</h1>
+  <p>Tip: click the bottom-right ✎ button (or press <code>Alt+A</code>) to expand the bar, draw a box, save it (stealth), then <strong>hold <code>Alt</code></strong> while the bar is open to peek visible active boxes.</p>
+
   <div class="card">
-    <p>Interactive area — clicking must work while the overlay annotator is folded or hidden.</p>
+    <p>Interactive area — clicking and Alt shortcuts must work cleanly while the overlay annotator is folded or hidden.</p>
     <button id="counter-btn">Clicks: <span id="count">0</span></button>
   </div>
+
   <div class="card" id="swatch-card">
     <p>Annotation target area:</p>
-    <div class="swatch" id="red" style="background:#ef4444;"></div>
-    <div class="swatch" id="green" style="background:#22c55e;"></div>
-    <div class="swatch" id="blue" style="background:#3b82f6;"></div>
+    <div class="swatch" id="red" data-testid="swatch-red" style="background:#ef4444;"></div>
+    <div class="swatch" id="green" data-testid="swatch-green" style="background:#22c55e;"></div>
+    <div class="swatch" id="blue" data-testid="swatch-blue" style="background:#3b82f6;"></div>
   </div>
+
+  <div class="card" id="spa-tabs-card">
+    <p><strong>SPA Unmount/Remount Test:</strong> Pause &amp; switch to Tab B, then back to Tab A. Boxes anchored to Tab A enter <code>detached</code> (never auto-archived) and re-bind back to <code>visible</code>.</p>
+    <div class="tabs">
+      <button id="tab-btn-a" class="tab-btn active" type="button">Tab A</button>
+      <button id="tab-btn-b" class="tab-btn" type="button">Tab B</button>
+    </div>
+    <div id="tab-mount"></div>
+  </div>
+
+  <div class="card" id="accordion-card">
+    <button id="toggle-accordion" type="button">Toggle Hidden Panel (CSS display:none -> offscreen)</button>
+    <div id="accordion-body" class="panel" style="margin-top:8px;">
+      <span data-testid="accordion-target">Collapsible target content inside accordion</span>
+    </div>
+  </div>
+
   <div class="card">
-    <p>Longer content to give the page some height for scroll checks.</p>
+    <p>Longer content to give the page height for viewport <code>offscreen</code> scroll checks.</p>
     <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.</p>
     <p>Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.</p>
     <p>Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.</p>
@@ -36,10 +59,43 @@
     <p>Ut enim ad minima veniam, quis nostrum exercitationem ullam corporis suscipit laboriosam.</p>
     <p>Quis autem vel eum iure reprehenderit qui in ea voluptate velit esse quam nihil molestiae consequatur.</p>
   </div>
+
   <script>
     document.getElementById('counter-btn').addEventListener('click', () => {
       const el = document.getElementById('count');
       el.textContent = String(Number(el.textContent) + 1);
+    });
+
+    const tabMount = document.getElementById('tab-mount');
+    const tabBtnA = document.getElementById('tab-btn-a');
+    const tabBtnB = document.getElementById('tab-btn-b');
+    function renderTab(which) {
+      tabBtnA.classList.toggle('active', which === 'A');
+      tabBtnB.classList.toggle('active', which === 'B');
+      tabMount.replaceChildren();
+      const panel = document.createElement('div');
+      panel.className = 'panel';
+      if (which === 'A') {
+        panel.id = 'tab-a-panel';
+        const target = document.createElement('button');
+        target.type = 'button';
+        target.setAttribute('data-testid', 'spa-target');
+        target.textContent = 'SPA Tab A Target Button';
+        panel.appendChild(target);
+      } else {
+        panel.id = 'tab-b-panel';
+        panel.textContent = 'Tab B is mounted (Tab A DOM unmounted cleanly).';
+      }
+      tabMount.appendChild(panel);
+    }
+    renderTab('A');
+    tabBtnA.addEventListener('click', () => renderTab('A'));
+    tabBtnB.addEventListener('click', () => renderTab('B'));
+
+    const accBtn = document.getElementById('toggle-accordion');
+    const accBody = document.getElementById('accordion-body');
+    accBtn.addEventListener('click', () => {
+      accBody.style.display = accBody.style.display === 'none' ? 'block' : 'none';
     });
   </script>
   <script src="overlay_annotator.js?v=3"></script>
