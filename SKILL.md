@@ -1,6 +1,6 @@
 ---
 name: playwright-companion
-description: "Operational companion for Playwright browser automation and testing. Curates Playwright runtime experience (remote containers, extension relay, CDP, init-script impression protocol) and provides an ephemeral Real-Time in-page overlay annotator (v3.0.0) with stealth expanded-toolbar Alt-peek, orthogonal lifecycle x presence state tracking across dynamic SPA tab switches, three-tier Recycle Bin, latest-first Agent Mailbox API, and DPR-aware viewport cropping. Use instead of Playwright's built-in browser_annotate for in-page annotation, and whenever browser_annotate fails or hangs in extension, remote, container, or headless setups."
+description: "Operational companion for Playwright browser automation and testing. Curates Playwright runtime experience (remote containers, extension relay, CDP, init-script impression protocol) and provides an ephemeral Real-Time in-page overlay annotator (v3.0.0) with stealth expanded-toolbar Alt-peek, orthogonal lifecycle x presence state tracking across dynamic SPA tab switches, three-tier Recycle Bin, latest-first Agent Mailbox API, and DPR-aware viewport cropping. Use instead of Playwright's built-in browser_annotate for in-page annotation, and whenever browser_annotate fails or hangs in extension, remote, container, or headless setups. Not for zero-MCP or SSH-forwarded local/cloud dev servers without Playwright where background CLI wait wakeups are needed (use browser-feedback instead)."
 ---
 
 # Playwright Companion Skill (`v3.0.0`)
@@ -35,6 +35,7 @@ Under standard `@playwright/mcp --extension` and containerized developer setups:
 1. In `--extension`, remote, container, WSL-without-display, or headless setups: **never call `browser_annotate`** — use the workflow below.
 2. Local headed desktop: prefer `overlay_annotator` whenever element selectors, live SPA state, or incremental triage matter.
 3. **Coexistence**: call `hide()` before a native dashboard capture and `show()` afterwards so overlay UI is not baked into the screenshot.
+4. **No Playwright / zero-MCP dev server (e.g. remote cloud host over SSH port forwarding)**: use the `browser-feedback` skill (Node HTTP+WS reverse proxy + background CLI `wait` wakeup + reload-persistent `s1` sessions) instead of trying to attach Playwright MCP.
 
 ---
 
