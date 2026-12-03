@@ -290,15 +290,17 @@
       return false;
     }
 
-    // 2. Root Container — STATIC on purpose: it must NOT create a stacking context,
-    // so child layers' z-indexes participate at document level and can interleave
-    // with the document-anchored boxes layer (overlay < boxes < ghost < popup < toolbar).
+    // 2. Root Container — top-layer popover="manual" host so the overlay always
+    // renders above modal <dialog>s and page popovers. Child layers share this
+    // single top-layer stacking context (overlay < boxes < ghost < popup < toolbar < toast).
     const root = document.createElement('div');
     root.id = '__overlay_container__';
-    root.style.cssText = 'pointer-events:none;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;user-select:none;';
+    root.setAttribute('popover', 'manual');
+    root.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent;overflow:visible;pointer-events:none;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;user-select:none;z-index:2147483647;';
 
     const styleEl = document.createElement('style');
     styleEl.textContent = `
+      #__overlay_container__::backdrop { display: none; }
       @keyframes agentPulse { 0%,100% { transform: scale(1); opacity:1; } 50% { transform: scale(1.2); opacity:0.8; } }
       .overlay-btn { cursor:pointer; font-size:12px; font-weight:500; border-radius:6px; border:none; transition:all 0.15s ease; font-family:inherit; }
       .overlay-btn:hover { filter: brightness(1.15); transform: translateY(-1px); }
@@ -414,11 +416,17 @@
     drawer.addEventListener('mousedown', (e) => e.stopPropagation());
     root.appendChild(drawer);
 
-    // 5. Drag, ghost, and popup layers
+    // 5. Drag, boxes, ghost, and popup layers (all inside top-layer root)
     const overlay = document.createElement('div');
     overlay.id = '__overlay_drag_layer__';
     overlay.style.cssText = 'position:fixed;inset:0;cursor:crosshair;pointer-events:auto;z-index:2147483645;';
     root.appendChild(overlay);
+
+    // Document-anchored Boxes layer (fixed inside top-layer root, translated by scroll)
+    const boxesLayer = document.createElement('div');
+    boxesLayer.id = '__overlay_boxes_layer__';
+    boxesLayer.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;pointer-events:none;z-index:2147483646;';
+    root.appendChild(boxesLayer);
 
     const ghostBox = document.createElement('div');
     ghostBox.style.cssText = 'position:fixed;border:2px dashed #3b82f6;background:rgba(59,130,246,0.12);pointer-events:none;display:none;z-index:2147483647;border-radius:4px;';
@@ -429,17 +437,92 @@
     popupLayer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483648;';
     root.appendChild(popupLayer);
 
-    (document.body || document.documentElement).appendChild(root);
+    const layerOriginX = 0;
+    const layerOriginY = 0;
+    function syncBoxesLayerScroll() {
+      boxesLayer.style.transform = `translate(${-window.scrollX}px, ${-window.scrollY}px)`;
+    }
+    syncBoxesLayerScroll();
 
-    // Document-anchored Boxes layer
-    const boxesLayer = document.createElement('div');
-    boxesLayer.id = '__overlay_boxes_layer__';
-    boxesLayer.style.cssText = 'position:absolute;top:0;left:0;width:0;height:0;pointer-events:none;z-index:2147483646;';
-    (document.body || document.documentElement).appendChild(boxesLayer);
+    function getTopModalDialog() {
+      const dialogs = document.querySelectorAll('dialog[open]');
+      for (let i = dialogs.length - 1; i >= 0; i--) {
+        try {
+          if (dialogs[i].matches(':modal')) return dialogs[i];
+        } catch (_) {}
+      }
+      return null;
+    }
 
-    const layerRect = boxesLayer.getBoundingClientRect();
-    const layerOriginX = layerRect.left + window.scrollX;
-    const layerOriginY = layerRect.top + window.scrollY;
+    let promotingOverlay = false;
+    function promoteOverlay() {
+      if (promotingOverlay) return;
+      const targetParent = getTopModalDialog() || document.body || document.documentElement;
+      if (!targetParent) return;
+      promotingOverlay = true;
+      try {
+        if (root.parentElement !== targetParent) {
+          if (typeof root.matches === 'function') {
+            try { if (root.matches(':popover-open')) root.hidePopover(); } catch (_) {}
+          }
+          targetParent.appendChild(root);
+        }
+        if (typeof root.showPopover === 'function') {
+          try {
+            if (root.matches(':popover-open')) root.hidePopover();
+            root.showPopover();
+          } catch (_) {}
+        }
+      } finally {
+        promotingOverlay = false;
+      }
+    }
+
+    promoteOverlay();
+
+    const boundDialogCloses = new WeakSet();
+    const origShowModal = typeof HTMLDialogElement !== 'undefined' && HTMLDialogElement.prototype.showModal
+      ? HTMLDialogElement.prototype.showModal
+      : null;
+    const origDialogClose = typeof HTMLDialogElement !== 'undefined' && HTMLDialogElement.prototype.close
+      ? HTMLDialogElement.prototype.close
+      : null;
+    const origShowPopover = typeof HTMLElement !== 'undefined' && HTMLElement.prototype.showPopover
+      ? HTMLElement.prototype.showPopover
+      : null;
+
+    let wrappedShowModal = null;
+    let wrappedDialogClose = null;
+    let wrappedShowPopover = null;
+
+    if (origShowModal) {
+      wrappedShowModal = function (...args) {
+        const ret = origShowModal.apply(this, args);
+        if (!boundDialogCloses.has(this)) {
+          boundDialogCloses.add(this);
+          this.addEventListener('close', promoteOverlay);
+        }
+        promoteOverlay();
+        return ret;
+      };
+      HTMLDialogElement.prototype.showModal = wrappedShowModal;
+    }
+    if (origDialogClose) {
+      wrappedDialogClose = function (...args) {
+        const ret = origDialogClose.apply(this, args);
+        promoteOverlay();
+        return ret;
+      };
+      HTMLDialogElement.prototype.close = wrappedDialogClose;
+    }
+    if (origShowPopover) {
+      wrappedShowPopover = function (...args) {
+        const ret = origShowPopover.apply(this, args);
+        if (this !== root) promoteOverlay();
+        return ret;
+      };
+      HTMLElement.prototype.showPopover = wrappedShowPopover;
+    }
 
     // 6. Status, Hint Toast & Drawer Rendering
     function showHint(msg) {
@@ -447,9 +530,9 @@
       if (old) old.remove();
       const toast = document.createElement('div');
       toast.id = '__overlay_hint_toast__';
-      toast.style.cssText = 'position:fixed;right:20px;bottom:20px;background:#0f172a;color:#f8fafc;padding:10px 16px;border-radius:9999px;font-size:13px;box-shadow:0 10px 25px -5px rgba(0,0,0,0.5),0 0 0 1px rgba(255,255,255,0.12);z-index:2147483649;pointer-events:none;transition:opacity 0.4s;opacity:1;';
+      toast.style.cssText = 'position:fixed;right:20px;bottom:20px;background:#0f172a;color:#f8fafc;padding:10px 16px;border-radius:9999px;font-size:13px;box-shadow:0 10px 25px -5px rgba(0,0,0,0.5),0 0 0 1px rgba(255,255,255,0.12);z-index:2147483650;pointer-events:none;transition:opacity 0.4s;opacity:1;';
       toast.textContent = msg;
-      (document.body || document.documentElement).appendChild(toast);
+      root.appendChild(toast);
       setTimeout(() => { toast.style.opacity = '0'; }, 3200);
       setTimeout(() => toast.remove(), 3700);
     }
@@ -1066,6 +1149,7 @@
     }
 
     function syncLiveState() {
+      syncBoxesLayerScroll();
       for (const anno of annotations) {
         if (anno.lifecycle === 'active') {
           computePresenceAndRefresh(anno);
@@ -1103,6 +1187,10 @@
     }
 
     const mutationObserver = new MutationObserver((muts) => {
+      const expectedParent = getTopModalDialog() || document.body || document.documentElement;
+      if (!root.isConnected || (expectedParent && root.parentElement !== expectedParent)) {
+        promoteOverlay();
+      }
       for (const m of muts) {
         const t = m.target.nodeType === Node.ELEMENT_NODE ? m.target : m.target.parentElement;
         if (t && (t.closest('#__overlay_container__') || t.closest('#__overlay_boxes_layer__') || t.closest('#__overlay_hint_toast__'))) continue;
@@ -1114,7 +1202,7 @@
     if (targetToObserve) {
       mutationObserver.observe(targetToObserve, {
         subtree: true, childList: true, attributes: true,
-        attributeFilter: ['class', 'style', 'hidden']
+        attributeFilter: ['class', 'style', 'hidden', 'open']
       });
     }
 
@@ -1131,7 +1219,11 @@
     if (wrappedReplaceState) history.replaceState = wrappedReplaceState;
 
     const onRouteChange = () => scheduleLazyRebind();
-    window.addEventListener('scroll', scheduleReanchor, { capture: true, passive: true });
+    const onScrollSync = () => {
+      syncBoxesLayerScroll();
+      scheduleReanchor();
+    };
+    window.addEventListener('scroll', onScrollSync, { capture: true, passive: true });
     window.addEventListener('resize', scheduleReanchor);
     window.addEventListener('popstate', onRouteChange);
     window.addEventListener('hashchange', onRouteChange);
@@ -1670,7 +1762,10 @@
       mutationObserver.disconnect();
       if (wrappedPushState && history.pushState === wrappedPushState) history.pushState = origPushState;
       if (wrappedReplaceState && history.replaceState === wrappedReplaceState) history.replaceState = origReplaceState;
-      window.removeEventListener('scroll', scheduleReanchor, { capture: true });
+      if (wrappedShowModal && HTMLDialogElement.prototype.showModal === wrappedShowModal) HTMLDialogElement.prototype.showModal = origShowModal;
+      if (wrappedDialogClose && HTMLDialogElement.prototype.close === wrappedDialogClose) HTMLDialogElement.prototype.close = origDialogClose;
+      if (wrappedShowPopover && HTMLElement.prototype.showPopover === wrappedShowPopover) HTMLElement.prototype.showPopover = origShowPopover;
+      window.removeEventListener('scroll', onScrollSync, { capture: true });
       window.removeEventListener('resize', scheduleReanchor);
       window.removeEventListener('popstate', onRouteChange);
       window.removeEventListener('hashchange', onRouteChange);
