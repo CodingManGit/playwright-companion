@@ -188,6 +188,18 @@ Common Agent Mailbox queries:
 3. **`document-start` Deferral**: Defer DOM mounting until `document.body` is available.
 4. **MCP Script Caching**: `@playwright/mcp` reads `--init-script` once at daemon startup; restart the MCP server after modifying `overlay_annotator.js` locally (`node --check` first).
 
+### Extension Profile & Token Troubleshooting
+1. **Lazy Connection Lifecycle**: `@playwright/mcp --extension` only listens at startup; the extension handshake is triggered when an MCP client first calls a browser tool (e.g. `browser_tabs`).
+2. **Non-`Default` Chrome Profile (`Playwright Extension not found in "...\User Data\Default"`)**:
+   - `@playwright/mcp` checks `User Data\Default` by default. **Do NOT** pass a profile subfolder to `--user-data-dir` (it appends `\Default`, e.g. `Profile 2\Default`), and **do NOT** symlink/install the extension into `Default` if the user intentionally keeps `Default` isolated.
+   - Prompt the user to locate which profile holds extension `mmlmfjhmonkocbjadbfplnigmagldckm` and pass **`--profile-dir-name "<Profile>"`**:
+     ```powershell
+     Get-ChildItem "$env:LOCALAPPDATA\Google\Chrome\User Data\*\Extensions\mmlmfjhmonkocbjadbfplnigmagldckm" -ErrorAction SilentlyContinue
+     # Then launch with: --extension --profile-dir-name "Profile 2" ...
+     ```
+   - To map `Profile N` to an email/display name on Windows: `(Get-Content "$env:LOCALAPPDATA\Google\Chrome\User Data\Local State" | ConvertFrom-Json).profile.info_cache.PSObject.Properties | Select-Object Name, @{N='ProfileName';E={$_.Value.name}}, @{N='Email';E={$_.Value.user_name}}`.
+3. **Token & Stale Session**: `$env:PLAYWRIGHT_MCP_EXTENSION_TOKEN = "..."` is a **host-side** env var for `@playwright/mcp --extension` (not a container client header). Whenever the host MCP server restarts, restart any container relay/daemon holding a stale `Mcp-Session-Id` (`HTTP 404 Not Found`).
+
 ---
 
 ## Bundled Resources
