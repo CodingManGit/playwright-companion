@@ -168,18 +168,48 @@ Common Agent Mailbox queries:
    ```
 3. **Close the loop**: once the fix is verified, archive processed boxes (`archiveAnnotation(id, { by: 'agent', reason: '...' })`) so they leave the active queue without disappearing from the Bin. Use `hide()` to dismiss UI non-destructively, or `cleanup()` for full teardown.
 
+### Step 6: Event-Driven Async Wait/Wake (`pw-companion.mjs`)
+Instead of polling `getSummary()` from the agent loop, run the zero-dependency CLI in a **background terminal** (pairs with `async-wait-wake`). It blocks on `overlay_annotator.waitForUpdate(sinceEventSeq, chunkMs, { events })` via Playwright MCP Streamable HTTP (`--mcp-url` or `PLAYWRIGHT_MCP_URL` **required — no `:8931` default**; read `mcpServers.playwright.url` from your harness MCP config, e.g. `/root/.gemini/config/mcp_config.json`) and exits `0` the instant the user clicks **Send** or presses **`Alt+Q`** (default `--events send`):
+
+```bash
+# Inspect current cursors (latestSeq & eventSeq)
+node <path-to-skill>/scripts/pw-companion.mjs summary
+
+# Block in background until the user clicks Save (or archives/restores/purges)
+node <path-to-skill>/scripts/pw-companion.mjs wait --timeout 1800
+
+# Optional filters
+node <path-to-skill>/scripts/pw-companion.mjs wait --since-seq 4 --events saved --chunk-ms 25000
+
+# Archive processed boxes up to seq
+node <path-to-skill>/scripts/pw-companion.mjs ack --up-to-seq 4 --reason "fixed"
+```
+
+- **Subscriptable API on the page**: `sendToAgent(opts)` emits a `send` event (`trigger: 'button' | 'hotkey' | 'api'`); `waitForUpdate(sinceEventSeq, timeoutMs, { events })` resolves immediately on matching mutation (`send`, `created`, `saved`, `archived`, `restored`, `purged`) or returns `{ timeout: true }` on chunk expiry; `teardown()` resolves pending waiters with `{ timeout: true, tornDown: true }`. If a host binding `window.__pw_companion_emit__` is present, it is also invoked on every mutation.
+- **Exit codes**: `0` = event received / success, `1` = error / MCP unreachable / overlay missing, `2` = overlay torn down, `3` = total `--timeout` reached.
+
 ---
 
 ## Server Setup & Troubleshooting
 
+### Recommended `@playwright/mcp` Multi-Client Sharing Flags
+Pass these flags on the host `@playwright/mcp` server so the harness, `pw-companion.mjs`, and `wakit`/`HubDaemon` can share context cleanly without spawning duplicate empty tab groups:
+- `--shared-browser-context`: reuse the same browser context across all connected HTTP clients.
+- `--session-name "<name>" --session-color <color>`: pin the tab group title and color.
+- `--no-tab-group`: disable tab grouping entirely.
+- `--resume-session`: reconnect into the existing tab group (with `--extension` and token).
+- `--background`: avoid stealing window focus or switching the user's active tab.
+
+> Live-verified `2026-12-20` on `@playwright/mcp` (`:8933/mcp`): with `--shared-browser-context`, the harness MCP client, `pw-companion.mjs`, and `wakit`/`HubDaemon` share the same browser context and tabs. When changing `--port`, **always update `--allowed-hosts` to match** (otherwise requests fail with `HTTP 403`).
+
 ### One-Liner `--init-script` Preloading
 - **PowerShell**:
   ```powershell
-  curl.exe -sSL https://raw.githubusercontent.com/CodingManGit/playwright-companion/main/scripts/overlay_annotator.js -o "$env:TEMP\overlay_annotator.js"; npx @playwright/mcp@latest --extension --port 8931 --host 127.0.0.1 --caps=devtools --allowed-hosts "localhost:8931,127.0.0.1:8931,host.docker.internal:8931" --init-script "$env:TEMP\overlay_annotator.js"
+  curl.exe -sSL https://raw.githubusercontent.com/CodingManGit/playwright-companion/main/scripts/overlay_annotator.js -o "$env:TEMP\overlay_annotator.js"; npx @playwright/mcp@latest --extension --port 8933 --host 127.0.0.1 --caps=devtools --shared-browser-context --allowed-hosts "localhost:8933,127.0.0.1:8933,host.docker.internal:8933" --init-script "$env:TEMP\overlay_annotator.js"
   ```
 - **Bash**:
   ```bash
-  curl -sSL https://raw.githubusercontent.com/CodingManGit/playwright-companion/main/scripts/overlay_annotator.js -o /tmp/overlay_annotator.js && npx @playwright/mcp@latest --extension --port 8931 --host 127.0.0.1 --caps=devtools --allowed-hosts "localhost:8931,127.0.0.1:8931,host.docker.internal:8931" --init-script /tmp/overlay_annotator.js
+  curl -sSL https://raw.githubusercontent.com/CodingManGit/playwright-companion/main/scripts/overlay_annotator.js -o /tmp/overlay_annotator.js && npx @playwright/mcp@latest --extension --port 8933 --host 127.0.0.1 --caps=devtools --shared-browser-context --allowed-hosts "localhost:8933,127.0.0.1:8933,host.docker.internal:8933" --init-script /tmp/overlay_annotator.js
   ```
 
 ### Runtime Invariants
@@ -203,8 +233,9 @@ Common Agent Mailbox queries:
 ---
 
 ## Bundled Resources
-- `scripts/overlay_annotator.js`: Real-Time multi-box overlay annotator (`v3.0.0`).
-- `scripts/overlay.js`: Twin overlay & DOM inspector variant (`modules.overlay`).
+- `scripts/overlay_annotator.js`: Real-Time multi-box overlay annotator (`v3.0.0`, with `waitForUpdate` subscriptable API).
+- `scripts/overlay.js`: Twin overlay & DOM inspector variant (`modules.overlay`, with `waitForUpdate` subscriptable API).
+- `scripts/pw-companion.mjs`: Zero-dependency Node (`>= 20`) wait/wake CLI (`summary`, `wait`, `ack`) over Playwright MCP Streamable HTTP.
 - `scripts/loader.js`: Zero-config CDN/eval bootstrap loader for `--init-script`.
 - `scripts/crop_box.py`: DPR-aware Pillow cropping utility (`seq`-order independent).
 - `scripts/__smoke_test__.html`: Interactive test page covering stealth `Alt`-peek, SPA tab unmount/remount, CSS hidden panels, and scroll offscreen.

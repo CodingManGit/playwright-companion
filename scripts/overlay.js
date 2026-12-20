@@ -313,6 +313,9 @@
     const runtimeAnchors = new Map(); // annoId -> { anno, els: Element[], fit: {x,y,w,h} }
     let annotationCounter = 0;
     let seqCounter = 0;
+    let eventSeq = 0;
+    let lastEvent = null;
+    const changeWaiters = new Set();
     let paused = false;
     let folded = true;
     let hidden = false;
@@ -402,6 +405,7 @@
       <span style="color:#64748b;height:12px;border-left:1px solid #334155;"></span>
       <span id="__overlay_status__" style="color:#94a3b8;font-size:12px;cursor:move;">Drag to draw Box #1</span>
       <button id="__overlay_drawer_btn__" class="overlay-btn" title="Open annotations inbox &amp; Recycle Bin" style="background:#1e293b;color:#e2e8f0;border:1px solid #475569;height:24px;padding:0 8px;border-radius:9999px;display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;"><span id="__overlay_drawer_btn_label__">&#x1F4CB; 0</span></button>
+      <button id="__overlay_send_btn__" class="overlay-btn" title="Send annotations to agent (Alt+Q)" style="background:#2563eb;color:#fff;height:24px;padding:0 10px;border-radius:9999px;display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;">Send</button>
       <button id="__overlay_pause_btn__" class="overlay-btn" title="Pause annotating (interact with page)" style="background:#f59e0b;color:#1e293b;width:24px;height:24px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;line-height:1;font-weight:700;">&#x23F8;&#xFE0E;</button>
       <button id="__overlay_clear_btn__" class="overlay-btn" title="Archive all active boxes to Recycle Bin" style="background:#334155;color:#e2e8f0;width:24px;height:24px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>
       <button id="__overlay_close_btn__" class="overlay-btn" title="Dismiss annotator — press Alt+A to reopen" style="background:#dc2626;color:#fff;width:24px;height:24px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;line-height:1;">&#x2715;</button>
@@ -716,6 +720,7 @@
         renderAnnotationBox(anno);
         updateStatus();
         renderDrawer();
+        emitChange('saved', anno);
         if (!firstStealthToastShown && !altPressed) {
           firstStealthToastShown = true;
           showHint(`Box #${anno.number} saved \u2014 hold Alt while toolbar is open to peek`);
@@ -1250,6 +1255,7 @@
       renderAnnotationBox(anno);
       updateStatus();
       renderDrawer();
+      emitChange('archived', anno);
       return serializeAnnotation(anno);
     }
 
@@ -1282,6 +1288,7 @@
       anno.updatedAt = Date.now();
       syncLegacyGlobals();
       syncLiveState();
+      emitChange('restored', anno);
       return serializeAnnotation(anno);
     }
 
@@ -1306,6 +1313,7 @@
       syncLegacyGlobals();
       updateStatus();
       renderDrawer();
+      emitChange('purged', anno);
       return { ok: true, id };
     }
 
@@ -1368,11 +1376,75 @@
       return filterAnnotations(merged).map(a => serializeAnnotation(a, true));
     }
 
+    function emitChange(type, anno = null, extra = null) {
+      eventSeq++;
+      lastEvent = {
+        type,
+        eventSeq,
+        annoId: anno ? anno.id : null,
+        annoSeq: anno ? anno.seq : null,
+        ...(extra && typeof extra === 'object' ? extra : {}),
+        at: Date.now()
+      };
+      if (typeof window.__pw_companion_emit__ === 'function') {
+        try { window.__pw_companion_emit__(lastEvent); } catch (_) { /* ignore binding errors */ }
+      }
+      for (const waiter of Array.from(changeWaiters)) {
+        if (eventSeq <= waiter.sinceEventSeq) continue;
+        if (waiter.events && !waiter.events.has(type)) continue;
+        clearTimeout(waiter.timer);
+        changeWaiters.delete(waiter);
+        waiter.resolve(buildWaitResult(false, false));
+      }
+    }
+
+    function sendToAgent(opts = {}) {
+      syncLiveState();
+      const activeCount = computeCounts().active;
+      const trigger = (opts && opts.trigger) || 'api';
+      const note = opts && opts.note ? String(opts.note) : null;
+      emitChange('send', null, { activeCount, trigger, ...(note ? { note } : {}) });
+      showHint(`Sent ${activeCount} annotation${activeCount === 1 ? '' : 's'} to agent (Alt+Q)`);
+      return { ok: true, eventSeq, activeCount, trigger };
+    }
+
+    function buildWaitResult(timeout, tornDown = false) {
+      return {
+        timeout,
+        ...(tornDown ? { tornDown: true } : {}),
+        eventSeq,
+        latestSeq: seqCounter,
+        event: lastEvent,
+        summary: getSummary(),
+        annotations: getAnnotations({ includeArchived: false })
+      };
+    }
+
+    function waitForUpdate(sinceEventSeq = eventSeq, timeoutMs = 25000, opts = {}) {
+      const targetSeq = Number.isFinite(Number(sinceEventSeq)) ? Number(sinceEventSeq) : eventSeq;
+      const ms = Math.max(0, Math.min(Number(timeoutMs) || 0, 120000));
+      const events = Array.isArray(opts.events) && opts.events.length > 0 ? new Set(opts.events) : null;
+
+      if (eventSeq > targetSeq && (!events || (lastEvent && events.has(lastEvent.type)))) {
+        return Promise.resolve(buildWaitResult(false, false));
+      }
+
+      return new Promise((resolve) => {
+        const waiter = { sinceEventSeq: targetSeq, events, resolve, timer: null };
+        waiter.timer = setTimeout(() => {
+          changeWaiters.delete(waiter);
+          resolve(buildWaitResult(true, false));
+        }, ms);
+        changeWaiters.add(waiter);
+      });
+    }
+
     function getSummary() {
       syncLiveState();
       return {
         version: '3.0.0',
         latestSeq: seqCounter,
+        eventSeq,
         currentRoute: currentRoute(),
         toolbarExpanded: !folded && !hidden,
         altPeeking: altPressed,
@@ -1625,6 +1697,7 @@
       if (finalElements.length > 0) registerAnchor(anno, finalElements);
       computePresenceAndRefresh(anno);
       syncLegacyGlobals();
+      emitChange('created', anno);
       openCommentPopup(anno);
       updateStatus();
       renderDrawer();
@@ -1662,6 +1735,12 @@
         e.preventDefault();
         e.stopPropagation();
         toggleLauncher();
+        return;
+      }
+      if (!hidden && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyQ') {
+        e.preventDefault();
+        e.stopPropagation();
+        sendToAgent({ trigger: 'hotkey' });
         return;
       }
       // Strict guard: never touch Alt when toolbar is hidden or folded
@@ -1711,6 +1790,11 @@
       renderDrawer();
     });
 
+    document.getElementById('__overlay_send_btn__').addEventListener('click', (e) => {
+      e.stopPropagation();
+      sendToAgent({ trigger: 'button' });
+    });
+
     document.getElementById('__overlay_pause_btn__').addEventListener('click', (e) => {
       e.stopPropagation();
       paused = !paused;
@@ -1749,6 +1833,11 @@
 
     // 13. Unified Teardown
     teardown = () => {
+      for (const waiter of Array.from(changeWaiters)) {
+        clearTimeout(waiter.timer);
+        changeWaiters.delete(waiter);
+        waiter.resolve(buildWaitResult(true, true));
+      }
       if (rebindTimer !== null) {
         clearTimeout(rebindTimer);
         rebindTimer = null;
@@ -1839,6 +1928,12 @@
       },
       getSummary() {
         return getSummary();
+      },
+      waitForUpdate(sinceEventSeq, timeoutMs, opts = {}) {
+        return waitForUpdate(sinceEventSeq, timeoutMs, opts);
+      },
+      sendToAgent(opts = {}) {
+        return sendToAgent(opts);
       },
       getViewportAnnotations(opts = {}) {
         return getViewportAnnotations(opts);
