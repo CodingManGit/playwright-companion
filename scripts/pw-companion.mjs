@@ -13,8 +13,6 @@
  *   node pw-companion.mjs ack --up-to-seq N [--by agent] [--reason "..."] [--mcp-url URL]
  */
 
-import vm from 'node:vm';
-
 const ENV_MCP_URL = (process.env.PLAYWRIGHT_MCP_URL || '').trim();
 const DEFAULT_EVENTS = ['send'];
 
@@ -146,9 +144,13 @@ class McpClient {
   }
 
   async evaluate(fnSource, timeoutMs = 15000) {
+    const wrappedFn = `async () => {
+      const __pw_val = await (${fnSource})();
+      return __pw_val === undefined ? null : JSON.stringify(__pw_val);
+    }`;
     const result = await this.rpc('tools/call', {
       name: 'browser_evaluate',
-      arguments: { function: fnSource },
+      arguments: { function: wrappedFn },
     }, timeoutMs);
 
     const textItem = result?.content?.find((c) => c.type === 'text');
@@ -159,17 +161,21 @@ class McpClient {
     // Playwright MCP wraps result as markdown: "### Result\n<json>\n### Ran Playwright code..."
     const match = raw.match(/### Result\s*\n([\s\S]*?)(?:\n### |$)/);
     const jsonStr = (match ? match[1] : raw).trim();
-    if (!jsonStr || jsonStr === 'undefined') return null;
+    if (!jsonStr || jsonStr === 'undefined' || jsonStr === 'null') return null;
+    let parsed;
     try {
-      return JSON.parse(jsonStr);
-    } catch {
-      // @playwright/mcp sometimes formats large/nested objects with util.inspect (unquoted keys / single quotes).
+      parsed = JSON.parse(jsonStr);
+    } catch (err) {
+      throw new Error(`browser_evaluate returned non-JSON result (${err.message}): ${jsonStr.slice(0, 200)}`);
+    }
+    if (typeof parsed === 'string') {
       try {
-        return vm.runInNewContext(`(${jsonStr})`, Object.create(null), { timeout: 500 });
-      } catch {
-        return jsonStr;
+        return JSON.parse(parsed);
+      } catch (err) {
+        throw new Error(`browser_evaluate returned invalid JSON payload (${err.message}): ${parsed.slice(0, 200)}`);
       }
     }
+    return parsed;
   }
 }
 
