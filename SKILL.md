@@ -47,10 +47,10 @@ Under standard `@playwright/mcp --extension` and containerized developer setups:
   - `presence`: `'visible' | 'offscreen' | 'detached'` — maintained automatically by `IntersectionObserver`, `ResizeObserver`, `MutationObserver`, and SPA route hooks:
     - Element scrolls out of viewport or parent becomes `display:none`/`0×0` → `offscreen` (box vanishes immediately; restores seamlessly).
     - Element unmounts on internal tab switch or route change → `detached` (stays `active`, zero visual clutter; lazy re-bind via 3-tier Anchor Fingerprints restores `visible` when the user switches back).
-- **Stealth-by-Default & Expanded-Toolbar `Alt`-Peek**:
+- **Stealth-by-Default & `Alt+H` Box Visibility Toggle**:
   - Saved boxes are **hidden by default** so the underlying web app stays clean (only the box currently being drawn or edited renders immediately).
-  - **Hold `Alt` while the toolbar is expanded** (`!folded && !hidden`) to reveal all boxes matching `lifecycle === 'active' && !hidden && presence === 'visible'`.
-  - **Zero Host Shortcut Hijack**: When the launcher is **closed (`hidden`) or folded (`✎` pill)**, `overlay_annotator` **never intercepts bare `Alt`**, leaving all host web app `Alt` bindings untouched.
+  - **Press `Alt+H`** or click the **eye button** on the expanded toolbar (`!folded && !hidden`) to toggle all boxes matching `lifecycle === 'active' && !hidden && presence === 'visible'` on/off.
+  - **Zero Bare-`Alt` Hijack**: Bare `Alt` is never intercepted, and `Alt+H` is only active while the toolbar is expanded, leaving host web app shortcuts untouched when folded or closed.
   - `Alt+A` toggles folded ↔ expanded (or re-summons if closed via `✕`).
 - **Three-Tier Recycle Bin (`active -> archived -> purged`)**:
   - Both humans (toolbar/box/drawer UI) and agents (`archiveAnnotation` / `archiveUpToSeq`) can archive completed items with `archivedBy` and `archiveReason`.

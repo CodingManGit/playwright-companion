@@ -5,7 +5,7 @@
  * Implements the Real-Time / Live co-working surface pattern:
  * - Orthogonal `lifecycle` (active | archived | purged) x `presence` (visible | offscreen | detached)
  * - 3-tier resilient Anchor Fingerprints + throttled lazy SPA re-binding across tab/modal switches
- * - Stealth-by-default boxes with expanded-toolbar-only `Alt`-peek (zero host `Alt` hijack)
+ * - Stealth-by-default boxes with `Alt+H` toggle & toolbar eye button (zero bare-`Alt` hijack)
  * - Three-tier Recycle Bin + newest-first `seq` mailbox API for coding agents
  */
 (() => {
@@ -319,7 +319,7 @@
     let paused = false;
     let folded = true;
     let hidden = false;
-    let altPressed = false;
+    let boxesVisible = false;
     let editingId = null;
     let drawerOpen = false;
     let drawerTab = 'active'; // 'active' | 'bin'
@@ -405,6 +405,7 @@
       <span style="color:#64748b;height:12px;border-left:1px solid #334155;"></span>
       <span id="__overlay_status__" style="color:#94a3b8;font-size:12px;cursor:move;">Drag to draw Box #1</span>
       <button id="__overlay_drawer_btn__" class="overlay-btn" title="Open annotations inbox &amp; Recycle Bin" style="background:#1e293b;color:#e2e8f0;border:1px solid #475569;height:24px;padding:0 8px;border-radius:9999px;display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;"><span id="__overlay_drawer_btn_label__">&#x1F4CB; 0</span></button>
+      <button id="__overlay_boxes_btn__" class="overlay-btn" title="Show annotation boxes (Alt+H)" aria-pressed="false" style="background:#334155;color:#cbd5e1;width:24px;height:24px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;transition:all 0.15s ease;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg></button>
       <button id="__overlay_send_btn__" class="overlay-btn" title="Send annotations to agent (Alt+Q)" style="background:#2563eb;color:#fff;height:24px;padding:0 10px;border-radius:9999px;display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;">Send</button>
       <button id="__overlay_pause_btn__" class="overlay-btn" title="Pause annotating (interact with page)" style="background:#f59e0b;color:#1e293b;width:24px;height:24px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;line-height:1;font-weight:700;">&#x23F8;&#xFE0E;</button>
       <button id="__overlay_clear_btn__" class="overlay-btn" title="Archive all active boxes to Recycle Bin" style="background:#334155;color:#e2e8f0;width:24px;height:24px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>
@@ -590,15 +591,49 @@
           : `Drag to draw Box #${nextNum}`);
       } else {
         const detNote = counts.detached > 0 ? ` \u00b7 ${counts.detached} detached` : '';
-        const peekNote = altPressed ? 'Alt-peeking' : 'hold Alt to peek';
-        setHTML(statusEl, `<span style="color:#10b981;font-weight:600;">${counts.active} active</span> <span style="color:#64748b;">(${peekNote}${detNote})</span>`);
+        const visNote = boxesVisible ? 'boxes visible' : 'Alt+H to show';
+        setHTML(statusEl, `<span style="color:#10b981;font-weight:600;">${counts.active} active</span> <span style="color:#64748b;">(${visNote}${detNote})</span>`);
       }
     }
 
-    // 7. Visibility Gate: Stealth-by-Default + Expanded-Toolbar-Only Alt-Peek
+    // 7. Visibility Gate: Stealth-by-Default + Alt+H Toggle & Toolbar Button
+    const EYE_OPEN_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const EYE_OFF_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
+    function updateBoxesToggleBtn() {
+      const btn = document.getElementById('__overlay_boxes_btn__');
+      if (!btn) return;
+      setHTML(btn, boxesVisible ? EYE_OPEN_SVG : EYE_OFF_SVG);
+      btn.title = boxesVisible ? 'Hide annotation boxes (Alt+H)' : 'Show annotation boxes (Alt+H)';
+      btn.setAttribute('aria-pressed', boxesVisible ? 'true' : 'false');
+      btn.style.background = boxesVisible ? '#3b82f6' : '#334155';
+      btn.style.color = boxesVisible ? '#fff' : '#cbd5e1';
+      btn.style.boxShadow = boxesVisible ? '0 0 8px rgba(59,130,246,0.65)' : 'none';
+    }
+
+    function setBoxesVisible(next) {
+      const target = !!next;
+      if (boxesVisible === target) {
+        updateBoxesToggleBtn();
+        return;
+      }
+      boxesVisible = target;
+      updateBoxesToggleBtn();
+      if (boxesVisible) {
+        syncLiveState();
+      } else {
+        renderAllVisibleBoxes();
+        updateStatus();
+      }
+    }
+
+    function toggleBoxesVisible() {
+      setBoxesVisible(!boxesVisible);
+    }
+
     function shouldRenderBox(anno) {
       if (editingId === anno.id) return true;
-      return !hidden && !folded && altPressed
+      return !hidden && !folded && boxesVisible
         && anno.lifecycle === 'active'
         && !anno.hidden
         && anno.presence === 'visible';
@@ -649,7 +684,7 @@
       hideBtn.type = 'button';
       hideBtn.style.cssText = 'background:#334155;color:#e2e8f0;border:none;border-radius:4px;width:18px;height:18px;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:11px;line-height:1;padding:0;';
       hideBtn.textContent = '\u{1F648}';
-      hideBtn.title = 'Hide this box from Alt-peek (keeps active)';
+      hideBtn.title = 'Hide this box (keeps active)';
       hideBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         setBoxHidden(anno.id, true);
@@ -721,9 +756,9 @@
         updateStatus();
         renderDrawer();
         emitChange('saved', anno);
-        if (!firstStealthToastShown && !altPressed) {
+        if (!firstStealthToastShown && !boxesVisible) {
           firstStealthToastShown = true;
-          showHint(`Box #${anno.number} saved \u2014 hold Alt while toolbar is open to peek`);
+          showHint(`Box #${anno.number} saved \u2014 press Alt+H or click the eye button to show`);
         }
       };
 
@@ -865,7 +900,7 @@
             actions.appendChild(mkAct(
               anno.hidden ? 'Unhide' : 'Hide',
               '#334155', '#e2e8f0',
-              anno.hidden ? 'Show in Alt-peek again' : 'Hide from Alt-peek',
+              anno.hidden ? 'Show box again' : 'Hide box',
               () => setBoxHidden(anno.id, !anno.hidden)
             ));
             actions.appendChild(mkAct(
@@ -1447,7 +1482,8 @@
         eventSeq,
         currentRoute: currentRoute(),
         toolbarExpanded: !folded && !hidden,
-        altPeeking: altPressed,
+        boxesVisible,
+        altPeeking: boxesVisible,
         counts: computeCounts()
       };
     }
@@ -1456,8 +1492,9 @@
     function setFoldedState(next) {
       folded = !!next;
       if (folded) {
-        altPressed = false;
+        boxesVisible = false;
         drawerOpen = false;
+        updateBoxesToggleBtn();
       }
       overlay.style.pointerEvents = (folded || paused) ? 'none' : 'auto';
       overlay.style.cursor = (folded || paused) ? 'default' : 'crosshair';
@@ -1507,8 +1544,9 @@
     function setHiddenState(next) {
       hidden = !!next;
       if (hidden) {
-        altPressed = false;
+        boxesVisible = false;
         drawerOpen = false;
+        updateBoxesToggleBtn();
         editingId = null;
         clearEl(popupLayer);
         ghostBox.style.display = 'none';
@@ -1527,7 +1565,8 @@
     }
 
     function toggleLauncher() {
-      altPressed = false;
+      boxesVisible = false;
+      updateBoxesToggleBtn();
       if (hidden) {
         summon();
       } else {
@@ -1721,15 +1760,7 @@
       barMoved = false;
     });
 
-    // Global hotkeys: Alt+A (anywhere) & bare Alt-peek (ONLY when expanded)
-    const isAltKeyEvent = (e) => e.key === 'Alt' || e.code === 'AltLeft' || e.code === 'AltRight';
-    const isEditableFocus = () => {
-      const ae = document.activeElement;
-      if (!ae) return false;
-      const tag = ae.tagName ? ae.tagName.toUpperCase() : '';
-      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(ae.isContentEditable);
-    };
-
+    // Global hotkeys: Alt+A (toggle bar), Alt+Q (send to agent), Alt+H (toggle boxes when expanded)
     const onGlobalKeyDown = (e) => {
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyA') {
         e.preventDefault();
@@ -1743,45 +1774,21 @@
         sendToAgent({ trigger: 'hotkey' });
         return;
       }
-      // Strict guard: never touch Alt when toolbar is hidden or folded
-      if (hidden || folded) return;
-
-      if (isAltKeyEvent(e)) {
-        if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !isEditableFocus()) {
-          if (!altPressed) {
-            altPressed = true;
-            syncLiveState();
-          }
-        }
-      } else if (altPressed) {
-        // Cancel peek if user turns Alt into an Alt+<key> shortcut
-        altPressed = false;
-        renderAllVisibleBoxes();
-        updateStatus();
+      // Strict guard: only handle Alt+H when toolbar is expanded (never hijack bare Alt)
+      if (!hidden && !folded && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyH') {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleBoxesVisible();
+        return;
       }
-    };
-
-    const resetAltPeek = () => {
-      if (!altPressed) return;
-      altPressed = false;
-      renderAllVisibleBoxes();
-      updateStatus();
-    };
-
-    const onGlobalKeyUp = (e) => {
-      if (isAltKeyEvent(e) || !e.altKey) {
-        resetAltPeek();
-      }
-    };
-
-    const onVisibilityChange = () => {
-      if (document.hidden) resetAltPeek();
     };
 
     window.addEventListener('keydown', onGlobalKeyDown, true);
-    window.addEventListener('keyup', onGlobalKeyUp, true);
-    window.addEventListener('blur', resetAltPeek);
-    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    document.getElementById('__overlay_boxes_btn__').addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleBoxesVisible();
+    });
 
     document.getElementById('__overlay_drawer_btn__').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1861,9 +1868,6 @@
       window.removeEventListener('mousemove', onWindowMouseMove);
       window.removeEventListener('mouseup', onWindowMouseUp);
       window.removeEventListener('keydown', onGlobalKeyDown, true);
-      window.removeEventListener('keyup', onGlobalKeyUp, true);
-      window.removeEventListener('blur', resetAltPeek);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
       document.getElementById('__overlay_hint_toast__')?.remove();
       root.remove();
       boxesLayer.remove();
@@ -1887,7 +1891,10 @@
       get folded() { return folded; },
       get hidden() { return hidden; },
       get toolbarExpanded() { return !folded && !hidden; },
-      get altPeeking() { return altPressed; },
+      get boxesVisible() { return boxesVisible; },
+      get altPeeking() { return boxesVisible; },
+      setBoxesVisible,
+      toggleBoxesVisible,
       setPaused(state) {
         if (paused !== !!state) {
           document.getElementById('__overlay_pause_btn__')?.click();

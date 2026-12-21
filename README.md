@@ -10,7 +10,7 @@ A dedicated Real-Time operational companion and browser utility suite for **Play
 ## Highlights (`v3.0.0`)
 
 - **⚡ Zero-Token Impression Protocol (`window.__playwright_companion__`)**: Preload utilities via `--init-script`. AI agents inspect compact state summaries and pull only the newest unread items without prompt-token script dumps.
-- **🫥 Stealth-by-Default + Expanded-Toolbar `Alt`-Peek**: Saved boxes stay hidden during normal browsing so the target page remains visually unobstructed. Expand the toolbar (`Alt+A` or click `✎`) and **hold `Alt`** to peek active visible boxes. When folded or closed, `Alt` is never intercepted — host web app shortcuts remain 100% intact.
+- **🫥 Stealth-by-Default + `Alt+H` Visibility Toggle**: Saved boxes stay hidden during normal browsing so the target page remains visually unobstructed. Expand the toolbar (`Alt+A` or click `✎`), then **press `Alt+H`** or click the **eye button** on the toolbar to switch active visible boxes on/off. Bare `Alt` is never intercepted — host web app shortcuts remain 100% intact.
 - **🧬 Dynamic SPA Survival (`lifecycle × presence`)**: Orthogonal state separates user/agent intent (`active | archived | purged`) from DOM availability (`visible | offscreen | detached`). Scrolling off-screen or hiding a panel immediately hides its box (`offscreen`); switching tabs/modals marks it `detached` (never auto-deleted) and lazily re-binds back to `visible` via a 3-tier Anchor Fingerprint when you switch back.
 - **🗑️ Three-Tier Recycle Bin + Agent Mailbox**: Both humans (`📋` Inbox/Bin drawer) and agents (`archiveAnnotation`, `archiveUpToSeq`) can archive resolved boxes into the Recycle Bin. Default agent retrieval (`getAnnotations()`, `getLatestAnnotation()`) returns **newest-first (`seq` desc)** active items and **excludes `archived`** unless explicitly requested (`includeArchived: true` or `lifecycle: 'archived'`).
 - **✂️ Deterministic Viewport Cropping**: Fast Pillow-based region cropper (`scripts/crop_box.py`) with HiDPI scaling and order-independent `seq` selection.
@@ -37,7 +37,7 @@ curl -sSL https://raw.githubusercontent.com/CodingManGit/playwright-companion/ma
 
 ```javascript
 const oa = window.__playwright_companion__.modules.overlay_annotator;
-// version: "3.0.0", ready: true, toolbarExpanded, altPeeking, paused, folded, hidden
+// version: "3.0.0", ready: true, toolbarExpanded, boxesVisible, altPeeking (alias), paused, folded, hidden
 
 oa.getSummary();                              // { latestSeq, currentRoute, toolbarExpanded, counts: { active, visible, offscreen, detached, hidden, archived } }
 oa.getAnnotations({ sinceSeq: 0 });           // active only, newest-first (never returns archived by default)
@@ -52,7 +52,9 @@ oa.archiveUpToSeq(seq, { by: 'agent', reason: 'batch resolved' });
 oa.restoreAnnotation(id);
 oa.purgeAnnotation(id);                       // permanent delete (requires archived unless { force: true })
 oa.purgeArchived();                           // empty Recycle Bin
-oa.setBoxHidden(id, true);                    // suppress Alt-peek while keeping active
+oa.setBoxesVisible(true);                      // toggle saved box overlay on/off (Alt+H)
+oa.toggleBoxesVisible();
+oa.setBoxHidden(id, true);                    // hide individual box while keeping active
 oa.rebindNow();                               // force immediate presence/re-bind sync
 ```
 
