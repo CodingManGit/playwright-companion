@@ -232,10 +232,40 @@ Pass these flags on the host `@playwright/mcp` server so the harness, `pw-compan
 
 ---
 
+## Sibling Mode: Collaborative Reading Companion (`reading_companion.js` v1.0.0)
+
+Use **`reading_companion`** instead of `overlay_annotator` for **co-reading documentation, guides, and specs** where annotations should be **visible by default**, support **text-selection floating menus** + **region boxes**, keep **multi-turn `human ↔ agent` threads**, and persist in an **offline `IndexedDB` (`pw_reading_companion`)** + local session folder (`notes.jsonl` + `session.md`).
+
+- **Hot-reload safe**: Re-running `inject` automatically calls the previous instance's `teardown({ keepDb: true })`, swapping UI/listeners/observers/waiters cleanly with zero leaks while preserving `IndexedDB`.
+- **Non-destructive highlights**: Renders quote rects via overlay divs (never mutating host SPA text nodes).
+- **CLI (`scripts/reading-companion.mjs`)** (requires `PLAYWRIGHT_MCP_URL` or `--mcp-url`):
+  ```bash
+  # Dynamic mount or hot-reload (keeps IndexedDB)
+  node <path-to-skill>/scripts/reading-companion.mjs inject [--expanded]
+
+  # Clean unmount / eject (add --wipe-db to clear IndexedDB)
+  node <path-to-skill>/scripts/reading-companion.mjs eject
+
+  # Rehydrate from IndexedDB (or --clear-session / --clear-db)
+  node <path-to-skill>/scripts/reading-companion.mjs reset
+
+  # Wait in background for user Ask/Send (Alt+Q)
+  node <path-to-skill>/scripts/reading-companion.mjs wait --timeout 1800
+
+  # Reply directly into the live page thread & sync session folder
+  node <path-to-skill>/scripts/reading-companion.mjs reply --note-id <id> --text "..." --out <session_dir>
+
+  # Export notes.jsonl + session.md to a session folder
+  node <path-to-skill>/scripts/reading-companion.mjs export --out <session_dir>
+  ```
+
+---
+
 ## Bundled Resources
 - `scripts/overlay_annotator.js`: Real-Time multi-box overlay annotator (`v3.0.0`, with `waitForUpdate` subscriptable API).
-- `scripts/overlay.js`: Twin overlay & DOM inspector variant (`modules.overlay`, with `waitForUpdate` subscriptable API).
-- `scripts/pw-companion.mjs`: Zero-dependency Node (`>= 20`) wait/wake CLI (`summary`, `wait`, `ack`) over Playwright MCP Streamable HTTP.
+- `scripts/reading_companion.js`: Persistent collaborative reading companion (`v1.0.0`, text-selection menu, visible-by-default highlights, box mode, `IndexedDB`, multi-turn threads, hot-reload safe `teardown`/`reset`).
+- `scripts/pw-companion.mjs`: Zero-dependency Node (`>= 20`) wait/wake CLI (`summary`, `wait`, `ack`) for `overlay_annotator.js`.
+- `scripts/reading-companion.mjs`: Zero-dependency Node (`>= 20`) CLI (`inject`, `eject`, `reset`, `summary`, `wait`, `reply`, `resolve`, `export`) for `reading_companion.js`.
 - `scripts/loader.js`: Zero-config CDN/eval bootstrap loader for `--init-script`.
 - `scripts/crop_box.py`: DPR-aware Pillow cropping utility (`seq`-order independent).
 - `scripts/__smoke_test__.html`: Interactive test page covering stealth `Alt`-peek, SPA tab unmount/remount, CSS hidden panels, and scroll offscreen.

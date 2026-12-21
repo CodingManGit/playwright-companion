@@ -33,6 +33,8 @@ Commands:
 
 Common options:
   --mcp-url <URL>              Required Playwright MCP HTTP endpoint (or env PLAYWRIGHT_MCP_URL; no default)
+  --tab <index>                Select tab by index in this MCP session before running command
+  --url <substr>               Select tab whose URL contains substring before running command
   -h, --help                   Show this help
 
 Exit codes:
@@ -56,6 +58,8 @@ function parseArgs(argv) {
     };
     switch (a) {
       case '--mcp-url': opts.mcpUrl = next(); break;
+      case '--tab': opts.tabIndex = Number(next()); break;
+      case '--url': opts.urlSubstr = next(); break;
       case '--since-seq': opts.sinceSeq = Number(next()); break;
       case '--timeout': opts.timeoutSec = Number(next()); break;
       case '--chunk-ms': opts.chunkMs = Number(next()); break;
@@ -177,9 +181,70 @@ class McpClient {
     }
     return parsed;
   }
+
+  async listTabs(timeoutMs = 10000) {
+    const result = await this.rpc('tools/call', {
+      name: 'browser_tabs',
+      arguments: { action: 'list' },
+    }, timeoutMs);
+    const textItem = result?.content?.find((c) => c.type === 'text');
+    const raw = textItem ? textItem.text : '';
+    if (result?.isError) {
+      throw new Error(`browser_tabs list failed: ${raw.slice(0, 400)}`);
+    }
+    const tabs = [];
+    for (const line of raw.split(/\r?\n/)) {
+      const m = line.match(/^\s*-\s*(\d+):\s*(\(current\)\s*)?\[.*?\]\((.*?)\)\s*$/);
+      if (m) {
+        tabs.push({ index: Number(m[1]), current: Boolean(m[2]), url: m[3] });
+      }
+    }
+    return tabs;
+  }
+
+  async selectTab(index, timeoutMs = 10000) {
+    const result = await this.rpc('tools/call', {
+      name: 'browser_tabs',
+      arguments: { action: 'select', index },
+    }, timeoutMs);
+    const textItem = result?.content?.find((c) => c.type === 'text');
+    const raw = textItem ? textItem.text : '';
+    if (result?.isError) {
+      throw new Error(`browser_tabs select(${index}) failed: ${raw.slice(0, 400)}`);
+    }
+    return raw;
+  }
 }
 
-const FIND_MODULE_JS = `(window.__playwright_companion__?.modules?.overlay_annotator || window.__playwright_companion__?.modules?.overlay)`;
+async function selectTargetTab(client, opts) {
+  const hasTab = opts.tabIndex !== undefined;
+  const hasUrl = opts.urlSubstr !== undefined;
+  if (hasTab && hasUrl) {
+    throw new Error('Specify at most one of --tab or --url.');
+  }
+  if (hasTab) {
+    if (!Number.isInteger(opts.tabIndex) || opts.tabIndex < 0) {
+      throw new Error(`Invalid --tab index: ${opts.tabIndex} (must be a non-negative integer)`);
+    }
+    await client.selectTab(opts.tabIndex);
+    return;
+  }
+  if (hasUrl) {
+    const needle = String(opts.urlSubstr || '').trim();
+    if (!needle) throw new Error('--url substring must be non-empty.');
+    const tabs = await client.listTabs();
+    const matches = tabs.filter((t) => t.url.includes(needle));
+    if (matches.length === 0) {
+      throw new Error(`No tab URL contains "${needle}". Open tabs: ${tabs.map((t) => `[${t.index}] ${t.url}`).join(', ')}`);
+    }
+    if (matches.length > 1) {
+      throw new Error(`Multiple tabs match "${needle}": ${matches.map((t) => `[${t.index}] ${t.url}`).join(', ')}. Use --tab <index>.`);
+    }
+    await client.selectTab(matches[0].index);
+  }
+}
+
+const FIND_MODULE_JS = `window.__playwright_companion__?.modules?.overlay_annotator`;
 
 async function getSummary(client) {
   return client.evaluate(`() => {
@@ -203,6 +268,7 @@ async function main() {
   }
   const client = new McpClient(opts.mcpUrl);
   await client.init();
+  await selectTargetTab(client, opts);
 
   if (opts.cmd === 'summary') {
     const summary = await getSummary(client);

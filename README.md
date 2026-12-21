@@ -67,7 +67,6 @@ playwright-companion/
 ├── LICENSE                   # MIT License
 └── scripts/
     ├── overlay_annotator.js  # Real-Time interactive overlay annotator (modules.overlay_annotator)
-    ├── overlay.js            # Twin overlay & DOM inspector variant (modules.overlay)
     ├── loader.js             # Bootstrap loader for --init-script
     ├── crop_box.py           # Pillow-based DPR-aware screenshot cropper
     └── __smoke_test__.html   # Interactive test page (stealth Alt-peek + SPA tab switch)
